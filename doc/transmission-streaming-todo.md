@@ -9,8 +9,8 @@
 - [x] Match imports to the downloaded release rather than an older library copy.
 - [x] Preserve each viewer's watched state, resume position, play count, favorites, ratings, and likes.
 - [x] Reconcile duplicate library entries without deleting media.
-- [x] Keep completed downloads available through their streaming entry while seeding.
-- [x] Switch to native Jellyfin playback after torrent removal.
+- [x] Keep the streaming entry available until native indexing succeeds and playback is idle.
+- [x] Switch to native Jellyfin playback after import, independently of seeding.
 - [x] Retain pending handoffs while playback, indexing, or history transfer needs more time.
 - [x] Show recent completed handoffs in a collapsible history.
 - [x] Keep imported movies visible when streaming and completed folders share one library.

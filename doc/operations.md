@@ -2,13 +2,13 @@
 
 ## Download, import, and native handoff
 
-The projection's Jellyfin entry and stream URL stay stable while downloading, after arr imports the completed file, and while its torrent remains in Transmission. Import changes only
-the backing path. The plugin does not remove torrents or change seeding limits.
+The streaming entry remains available until the imported item is indexed and playback is idle. Handoff runs independently of seeding. The plugin does not
+remove torrents or change seeding limits.
 
 While the plugin manages that projection, the resolver hides an unindexed native duplicate. If a scan indexes the physical file first, reconciliation merges every user's state into
 the projection before removing the duplicate database entry. It never deletes the media. Playback on the native duplicate defers that removal.
 
-After Transmission removes the torrent, discovery revalidates the exact imported file. Its folder must be part of a normal Jellyfin library. The plugin persists a pending handoff
+After Sonarr or Radarr imports the file, discovery revalidates the exact imported file. Its folder must be part of a normal Jellyfin library. The plugin persists a pending handoff
 before asking Jellyfin to index the native file. It waits if that item is not yet available, an HTTP reader is active, or either item is playing. The existing stream remains usable.
 
 Once idle and indexed, the plugin merges every user's history into the native item, retains the description's activity link, and removes only its projected database entry and owned

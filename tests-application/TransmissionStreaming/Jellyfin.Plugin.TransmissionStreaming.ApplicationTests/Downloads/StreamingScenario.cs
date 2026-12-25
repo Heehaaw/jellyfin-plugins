@@ -108,24 +108,16 @@ internal sealed class StreamingScenario(string workspace, JellyfinApi api, Torre
     {
         await swarm.AllowAllPiecesAsync(CancellationToken.None);
         var importedRoot = Directory.CreateDirectory(Path.Combine(workspace, ImportedDirectory)).FullName;
-        File.Move(swarm.LocalDownloadPath, Path.Combine(importedRoot, swarm.FileName));
+        File.Copy(swarm.LocalDownloadPath, Path.Combine(importedRoot, swarm.FileName));
     }
 
     public async Task ImportAsync()
     {
-        if (File.Exists(swarm.LocalDownloadPath))
+        if (!File.Exists(Path.Combine(workspace, ImportedDirectory, swarm.FileName)))
         {
             await StageImportedFileAsync();
         }
 
         await arr.PublishImportAsync(RemoteImportedFile, CancellationToken.None);
-        await TestWait.UntilAsync(
-            probe: async () =>
-            {
-                var status = await api.RequestAsync("/TransmissionStreaming/status");
-                return JellyfinApi.Field(status, "Entries")!.AsArray().Any(entry => JellyfinApi.Value<string>(entry, "Status") == "Complete");
-            },
-            description: "exact arr import while seeding"
-        );
     }
 }

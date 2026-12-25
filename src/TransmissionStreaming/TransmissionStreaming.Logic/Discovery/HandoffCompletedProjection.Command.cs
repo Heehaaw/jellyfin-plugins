@@ -14,8 +14,8 @@ public static class HandoffCompletedProjection
 {
     private const int CompletedHistoryLimit = 20;
 
-    /// <summary>Requests handoff using the current successful Transmission snapshot.</summary>
-    public sealed record Command(Projection Entry, bool TorrentPresent) : ICommand<bool>;
+    /// <summary>Requests native handoff for a verified import independently of seeding.</summary>
+    public sealed record Command(Projection Entry) : ICommand<bool>;
 
     internal sealed class Handler(
         IOptionsMonitor<StreamingOptions> options,
@@ -32,12 +32,6 @@ public static class HandoffCompletedProjection
         {
             cancellationToken.ThrowIfCancellationRequested();
             var entry = command.Entry;
-            if (command.TorrentPresent)
-            {
-                entry.HandoffPending = false;
-                return false;
-            }
-
             if (string.IsNullOrWhiteSpace(entry.CompletedPath) || activity.Count(entry.Id) > 0)
             {
                 return false;

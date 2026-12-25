@@ -25,9 +25,6 @@ public sealed class NativeHandoffTests(ITestOutputHelper output)
             // Act
             var importedPath = await sut.ImportAsync(cancellationToken);
             await sut.DiscoverAsync(source.Discover, cancellationToken);
-            var seeding = sut.Store.All().Single();
-            await sut.Swarm.RemoveAsync(cancellationToken);
-            await sut.DiscoverAsync(source.Discover, cancellationToken);
             var pending = sut.Store.All().Single();
             var pendingFilesExist = File.Exists(original.StreamPath) && File.Exists(sidecar);
             sut.SetNativeHandoffReady(
@@ -44,8 +41,8 @@ public sealed class NativeHandoffTests(ITestOutputHelper output)
             var received = await File.ReadAllBytesAsync(importedPath, cancellationToken);
 
             // Assert
-            seeding.CompletedPath.Should().Be(importedPath);
-            seeding.HandoffPending.Should().BeFalse();
+            pending.CompletedPath.Should().Be(importedPath);
+            (await sut.Swarm.ProgressAsync(cancellationToken)).Complete.Should().BeTrue();
             pending.HandoffPending.Should().BeTrue();
             pendingFilesExist.Should().BeTrue();
             completed.Id.Should().Be(original.Id);

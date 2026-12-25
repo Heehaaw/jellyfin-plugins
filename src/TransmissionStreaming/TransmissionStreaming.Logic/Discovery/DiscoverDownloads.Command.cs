@@ -41,7 +41,7 @@ public static class DiscoverDownloads
             var connection = new TransmissionConnection(configuration.TransmissionUrl, configuration.TransmissionUsername, configuration.TransmissionPassword);
             var torrents = await transmission.GetTorrentsAsync(connection, cancellationToken).ConfigureAwait(false);
             var entries = store.All().ToDictionary(entry => entry.Id, StringComparer.Ordinal);
-            var added = await CreateMissingProjectionsAsync(configuration, torrents, entries, cancellationToken).ConfigureAwait(false);
+            var libraryChanged = await CreateMissingProjectionsAsync(configuration, torrents, entries, cancellationToken).ConfigureAwait(false);
 
             foreach (var entry in entries.Values.ToArray())
             {
@@ -49,10 +49,11 @@ public static class DiscoverDownloads
                 if (retired)
                 {
                     entries.Remove(entry.Id);
+                    libraryChanged = true;
                 }
             }
 
-            if (added)
+            if (libraryChanged)
             {
                 await library.RefreshAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -127,7 +128,7 @@ public static class DiscoverDownloads
             }
 
             var secretBytes = RandomNumberGenerator.GetBytes(SecretBytes);
-            return new Projection
+            var projection = new Projection
             {
                 Id = projectionId,
                 Secret = Convert.ToHexStringLower(secretBytes),
@@ -138,6 +139,21 @@ public static class DiscoverDownloads
                 Identity = identity,
                 StreamPath = paths.StreamPath
             };
+
+            // A seeding torrent can remain in the arr queue across polls and restarts.
+            var imported = await mediator.Send(new ResolveImportedFile.Query(projection), cancellationToken).ConfigureAwait(false);
+            if (imported is null)
+            {
+                return projection;
+            }
+
+            // A fast import may finish before the first poll. No stream history exists to transfer.
+            if (library.Find(imported) is null)
+            {
+                await library.IndexImportedAsync(imported, cancellationToken).ConfigureAwait(false);
+            }
+
+            return null;
         }
 
         private async Task<MediaIdentity?> IdentifyAsync(StreamingOptions configuration, string hash, string filename, CancellationToken cancellationToken)
@@ -186,7 +202,7 @@ public static class DiscoverDownloads
                 entry.CompletedPath = await mediator.Send(importQuery, cancellationToken).ConfigureAwait(false);
             }
 
-            var handoff = new HandoffCompletedProjection.Command(entry, torrent is not null);
+            var handoff = new HandoffCompletedProjection.Command(entry);
             if (await mediator.Send(handoff, cancellationToken).ConfigureAwait(false))
             {
                 return true;

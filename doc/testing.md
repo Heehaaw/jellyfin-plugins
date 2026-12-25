@@ -124,7 +124,7 @@ discover paths for each service, edit a mapping, rediscover without losing that 
 creation conventions; a plain DOM mock cannot establish compatibility.
 
 Service-path application tests call the authenticated discovery endpoints with unsaved connection details, verify discovery leaves saved settings alone, and retain a manual mapping
-override after a Jellyfin restart. Playback scenarios use independent Transmission and arr namespaces with deliberately unrelated shared fallback roots. The import, torrent removal,
+override after a Jellyfin restart. Playback scenarios use independent Transmission and arr namespaces with deliberately unrelated shared fallback roots. The import, seeding,
 restart, and viewer-history assertions therefore also verify that the explicit mappings drive the real file handoff.
 
 ## Measured runtime
@@ -190,8 +190,8 @@ The peer first releases only the first piece, then releases the remaining pieces
 This makes missing-piece assertions independent of Internet traffic and public-swarm timing.
 
 The scenarios exercise discovery before completion, HEAD and range responses, waiting for missing bytes without returning sparse zeros, cancellation, and a bounded stall. They
-complete the torrent and move the file into the simulated arr library. While it remains in Transmission, the same proxy and Jellyfin item retain each viewer's state. After torrent
-removal, the flow waits for native handoff and checks all seven transferred user-data fields, retired capabilities and generated files, bounded history, and retained media. Native
+complete the torrent and copy the file into the simulated arr library. The flow waits for native handoff while the torrent remains in Transmission and
+checks all seven transferred user-data fields, retired capabilities and generated files, bounded history, and retained media. Native
 Jellyfin streaming is then checked after disabling the plugin and restarting the server. Both projection and import folders belong to one library configured before completion.
 Its initial scan finishes while the import folder is empty, so library creation or a later global scan cannot mask a failed handoff scan. A separate scan-race scenario checks
 duplicate reconciliation during seeding.

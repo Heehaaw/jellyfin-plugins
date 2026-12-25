@@ -18,6 +18,80 @@ using ProjectionEntry = global::TransmissionStreaming.Core.Projection.Projection
 public sealed class ProjectionFilesCleanupTests
 {
     [Theory, AutoMoqData]
+    internal void Should_RemoveTheGeneratedSeriesOnlyAfterItsLastEpisode(
+        ProjectionEntry source,
+        StreamingOptions configuration,
+        TemporaryDirectory directory,
+        Mock<IOptionsMonitor<StreamingOptions>> options,
+        ProjectionFiles sut
+    )
+    {
+        // Arrange
+        using var root = directory;
+        options.SetupGet(value => value.CurrentValue).Returns(
+            configuration with
+            {
+                ProjectionRoot = root.Path,
+                JellyfinPublicUrl = "http://jellyfin.invalid"
+            }
+        );
+        sut.EnsureReady();
+        source.Identity.Kind = MediaKind.Episode;
+        var series = Path.Combine(root.Path, "shows", source.Id);
+        source.StreamPath = Path.Combine(series, "Season 01", "S01E01.strm");
+        var other = source with
+        {
+            StreamPath = Path.Combine(series, "Season 02", "S02E01.strm")
+        };
+        sut.WriteFiles(source);
+        sut.WriteFiles(other);
+
+        // Act
+        sut.RemoveFiles(source);
+        var retained = File.Exists(other.StreamPath) && File.Exists(Path.Combine(series, "tvshow.nfo"));
+        sut.RemoveFiles(other);
+        sut.RemoveFiles(other);
+
+        // Assert
+        retained.Should().BeTrue();
+        Directory.Exists(series).Should().BeFalse();
+        Directory.Exists(Path.Combine(root.Path, "shows")).Should().BeTrue();
+    }
+
+    [Theory, AutoMoqData]
+    internal void Should_KeepEditedSeriesMetadata(
+        ProjectionEntry source,
+        StreamingOptions configuration,
+        TemporaryDirectory directory,
+        Mock<IOptionsMonitor<StreamingOptions>> options,
+        ProjectionFiles sut
+    )
+    {
+        // Arrange
+        using var root = directory;
+        options.SetupGet(value => value.CurrentValue).Returns(
+            configuration with
+            {
+                ProjectionRoot = root.Path,
+                JellyfinPublicUrl = "http://jellyfin.invalid"
+            }
+        );
+        sut.EnsureReady();
+        source.Identity.Kind = MediaKind.Episode;
+        var series = Path.Combine(root.Path, "shows", source.Id);
+        source.StreamPath = Path.Combine(series, "Season 01", "S01E01.strm");
+        sut.WriteFiles(source);
+        var metadata = Path.Combine(series, "tvshow.nfo");
+        File.WriteAllText(metadata, source.SourceName);
+
+        // Act
+        sut.RemoveFiles(source);
+
+        // Assert
+        File.ReadAllText(metadata).Should().Be(source.SourceName);
+    }
+
+    [Theory, AutoMoqData]
     internal void Should_RemoveOnlyThisEntriesGeneratedFilesAndStagingFiles(
         ProjectionEntry source,
         StreamingOptions configuration,

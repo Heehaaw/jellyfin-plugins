@@ -3,6 +3,7 @@ namespace TransmissionStreaming.IntegrationTests.Discovery;
 using AutoFixture;
 using AutoFixture.AutoMoq;
 using Core.Arr;
+using Core.Projection;
 using Fixtures;
 using FluentAssertions;
 using global::TransmissionStreaming.TestSupport.Testing;
@@ -188,7 +189,7 @@ public sealed class DownloadFlowTests(ITestOutputHelper output)
     }
 
     [Theory, AutoMoqData]
-    internal async Task Should_ResolveSonarrEpisodeThroughImport(DownloadSource source, IntegrationApplication sut)
+    internal async Task Should_ResolveSonarrEpisodeThroughImport(DownloadSource source, LibraryItem native, IntegrationApplication sut)
     {
         // Arrange
         await using var application = sut;
@@ -211,11 +212,17 @@ public sealed class DownloadFlowTests(ITestOutputHelper output)
             var original = sut.Store.All().Single();
             var importedPath = await sut.ImportAsync(cancellationToken);
             await sut.DiscoverAsync(source.Discover, cancellationToken);
-            await sut.Swarm.RemoveAsync(cancellationToken);
             var imported = sut.Store.All().Single();
             var received = await sut.ReadAsync(imported, 0, episodeSource.Media.Length, cancellationToken);
 
+            sut.SetNativeHandoffReady(importedPath, native with { IsPlaying = false });
+            await sut.DiscoverAsync(source.Discover, cancellationToken);
+            await sut.DiscoverAsync(source.Discover, cancellationToken);
+
             // Assert
+            sut.Store.All().Should().BeEmpty();
+            sut.Store.Completed().Should().ContainSingle().Which.NativeItemId.Should().Be(native.Id);
+            Directory.Exists(Directory.GetParent(original.StreamPath)!.Parent!.FullName).Should().BeFalse();
             imported.Identity.Kind.Should().Be(MediaKind.Episode);
             imported.Identity.SeasonNumber.Should().Be(expectedSeason);
             imported.Identity.EpisodeNumber.Should().Be(expectedEpisode);

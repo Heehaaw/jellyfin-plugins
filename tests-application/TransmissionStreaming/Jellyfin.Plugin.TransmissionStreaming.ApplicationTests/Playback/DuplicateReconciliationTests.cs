@@ -10,7 +10,7 @@ using Xunit;
 public sealed class DuplicateReconciliationTests(JellyfinTestServer sut, ITestOutputHelper output) : IClassFixture<JellyfinTestServer>
 {
     [Theory, AutoMoqData]
-    public async Task Should_MergeAnIndexedNativeDuplicateWithoutDeletingMedia(WatchState playedViewer, WatchState resumingViewer)
+    public async Task Should_KeepTheIndexedNativeItemAndItsHistoryWhileSeeding(WatchState playedViewer, WatchState resumingViewer)
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -56,31 +56,30 @@ public sealed class DuplicateReconciliationTests(JellyfinTestServer sut, ITestOu
             await sut.AddLibraryAsync("Streaming", sut.ProjectionMoviesPath);
             var projectedId = await sut.WaitForItemAsync();
             await sut.ImportAsync();
-            await JellyfinTestServer.UntilAsync(async () => await sut.FindItemAsync(false) is null, "native duplicate reconciliation");
+            await sut.WaitForCompletionAsync(new Uri(permanentUrl).Segments.Last());
             var after = new Dictionary<string, JsonNode?>();
             foreach (var user in users)
             {
-                after[user] = await sut.Api.RequestAsync($"/UserItems/{projectedId}/UserData?userId={user}");
+                after[user] = await sut.Api.RequestAsync($"/UserItems/{nativeId}/UserData?userId={user}");
             }
 
             await sut.RestartAsync();
             await sut.Api.RequestAsync("/Library/Refresh", new { });
-            var restartedId = await sut.WaitForItemAsync();
+            var restartedId = await sut.WaitForItemAsync(false);
             var persisted = new Dictionary<string, JsonNode?>();
             foreach (var user in users)
             {
-                persisted[user] = await sut.Api.RequestAsync($"/UserItems/{projectedId}/UserData?userId={user}");
+                persisted[user] = await sut.Api.RequestAsync($"/UserItems/{nativeId}/UserData?userId={user}");
             }
 
-            using var client = new HttpClient();
-            var playback = await client.GetByteArrayAsync(sut.HostStream(permanentUrl), cancellationToken);
+            var playback = await sut.Api.ReadVideoAsync(nativeId, cancellationToken);
 
             // Assert
             projectedId.Should().NotBe(nativeId);
-            restartedId.Should().Be(projectedId);
+            restartedId.Should().Be(nativeId);
             File.Exists(Path.Combine(sut.Workspace, "movies", sut.Swarm.FileName)).Should().BeTrue();
             playback.Should().Equal(sut.ExpectedBytes);
-            (await sut.FindItemAsync(false)).Should().BeNull();
+            (await sut.FindItemAsync(true)).Should().BeNull();
             foreach (var user in users)
             {
                 foreach (var field in new[]

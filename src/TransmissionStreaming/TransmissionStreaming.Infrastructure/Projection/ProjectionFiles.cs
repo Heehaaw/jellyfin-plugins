@@ -49,9 +49,7 @@ internal sealed class ProjectionFiles(IOptionsMonitor<StreamingOptions> options,
         if (episode)
         {
             nfo.Add(new XElement("showtitle", identity.Title), new XElement("season", identity.SeasonNumber), new XElement("episode", identity.EpisodeNumber));
-            var seriesNfo = new XElement("tvshow", new XElement("title", identity.Title), new XElement("year", identity.Year));
-            AddIds(seriesNfo, identity);
-            WriteIfChanged(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry.StreamPath)!)!, "tvshow.nfo"), seriesNfo.ToString());
+            WriteIfChanged(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry.StreamPath)!)!, "tvshow.nfo"), SeriesMetadata(identity));
         }
         else
         {
@@ -122,10 +120,51 @@ internal sealed class ProjectionFiles(IOptionsMonitor<StreamingOptions> options,
                                                      ?? throw new InvalidOperationException("A generated file escapes the projection directory or traverses a symbolic link.")
             )
             .ToArray();
-        foreach (var target in targets)
+        if (Directory.Exists(Path.GetDirectoryName(targets[0])))
         {
-            File.Delete(target);
+            foreach (var target in targets)
+            {
+                File.Delete(target);
+            }
         }
+
+        RemoveEmptyFolders(root, targets[0], entry.Identity);
+    }
+
+    private static void RemoveEmptyFolders(string root, string streamPath, MediaIdentity identity)
+    {
+        var folder = Directory.GetParent(streamPath)!;
+        var episode = identity.Kind == MediaKind.Episode;
+        var title = episode ? folder.Parent : folder;
+        var library = Path.Combine(root, episode ? "shows" : "movies");
+        if (title?.Parent?.FullName != library || !title.Exists)
+        {
+            return;
+        }
+
+        if (episode && folder.Exists && !folder.EnumerateFileSystemInfos().Any())
+        {
+            folder.Delete();
+        }
+
+        // Preserve other seasons, user files and edited metadata. Never delete recursively.
+        var remaining = title.EnumerateFileSystemInfos().Take(2).ToArray();
+        if (episode && remaining is [FileInfo { Name: "tvshow.nfo", LinkTarget: null } metadata] && File.ReadAllText(metadata.FullName) == SeriesMetadata(identity))
+        {
+            metadata.Delete();
+        }
+
+        if (!title.EnumerateFileSystemInfos().Any())
+        {
+            title.Delete();
+        }
+    }
+
+    private static string SeriesMetadata(MediaIdentity identity)
+    {
+        var series = new XElement("tvshow", new XElement("title", identity.Title), new XElement("year", identity.Year));
+        AddIds(series, identity);
+        return series.ToString();
     }
 
     private static void AddIds(XElement root, MediaIdentity identity)

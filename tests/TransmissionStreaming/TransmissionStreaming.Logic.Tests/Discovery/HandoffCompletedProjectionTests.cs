@@ -18,7 +18,7 @@ using Xunit;
 public sealed class HandoffCompletedProjectionTests
 {
     [Theory, AutoMoqData]
-    internal async Task Should_RetainSeedingAndResetPendingIntent(
+    internal async Task Should_KeepTheStreamUntilArrConfirmsImport(
         HandoffCompletedProjection.Command source,
         [Frozen] Mock<IProjectionLibrary> library,
         [Frozen] Mock<IProjectionStore> store,
@@ -26,18 +26,13 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        source.Entry.HandoffPending = true;
-        var command = source with
-        {
-            TorrentPresent = true
-        };
+        source.Entry.CompletedPath = null;
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();
-        source.Entry.HandoffPending.Should().BeFalse();
         library.Verify(value => value.Find(It.IsAny<string>()), Times.Never);
         store.Verify(value => value.Complete(It.IsAny<CompletedProjection>(), It.IsAny<int>()), Times.Never);
     }
@@ -52,15 +47,11 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult<string?>(null));
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();
@@ -76,14 +67,10 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(1);
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();
@@ -103,10 +90,6 @@ public sealed class HandoffCompletedProjectionTests
     {
         // Arrange
         source.Entry.HandoffPending = false;
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         library.Setup(value => value.Find(source.Entry.StreamPath)).Returns(
@@ -121,7 +104,7 @@ public sealed class HandoffCompletedProjectionTests
             .Callback(() => observedIntent = source.Entry.HandoffPending).Returns(Task.CompletedTask);
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();
@@ -143,10 +126,6 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         var results = new List<bool>();
@@ -169,7 +148,7 @@ public sealed class HandoffCompletedProjectionTests
                     IsPlaying = !projectedPlaying
                 }
             );
-            results.Add(await sut.Handle(command, CancellationToken.None));
+            results.Add(await sut.Handle(source, CancellationToken.None));
         }
 
         // Assert
@@ -196,10 +175,6 @@ public sealed class HandoffCompletedProjectionTests
         // Arrange
         source.Entry.Identity.Kind = MediaKind.Movie;
         source.Entry.HandoffPending = false;
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         library.Setup(value => value.Find(source.Entry.StreamPath)).Returns(
@@ -246,7 +221,7 @@ public sealed class HandoffCompletedProjectionTests
         const int expectedRetention = 20;
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeTrue();
@@ -273,10 +248,6 @@ public sealed class HandoffCompletedProjectionTests
     {
         // Arrange
         source.Entry.HandoffPending = true;
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         library.Setup(value => value.Find(source.Entry.StreamPath)).Returns((LibraryItem?)null);
@@ -290,7 +261,7 @@ public sealed class HandoffCompletedProjectionTests
         files.Setup(value => value.RemoveFiles(source.Entry)).Throws<IOException>();
 
         // Act
-        var action = async () => await sut.Handle(command, CancellationToken.None);
+        var action = async () => await sut.Handle(source, CancellationToken.None);
 
         // Assert
         await action.Should().ThrowAsync<IOException>();
@@ -311,10 +282,6 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.SetupSequence(value => value.Count(source.Entry.Id)).Returns(0).Returns(1);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         library.Setup(value => value.Find(source.Entry.StreamPath)).Returns(
@@ -331,7 +298,7 @@ public sealed class HandoffCompletedProjectionTests
         );
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();
@@ -355,10 +322,6 @@ public sealed class HandoffCompletedProjectionTests
     )
     {
         // Arrange
-        var command = source with
-        {
-            TorrentPresent = false
-        };
         activity.Setup(value => value.Count(source.Entry.Id)).Returns(0);
         mediator.Setup(value => value.Send(It.IsAny<ResolveImportedFile.Query>(), It.IsAny<CancellationToken>())).Returns(ValueTask.FromResult(source.Entry.CompletedPath));
         library.Setup(value => value.Find(source.Entry.StreamPath)).Returns(
@@ -378,7 +341,7 @@ public sealed class HandoffCompletedProjectionTests
             .Callback(() => activity.Setup(value => value.Count(source.Entry.Id)).Returns(1)).Returns(Task.CompletedTask);
 
         // Act
-        var completed = await sut.Handle(command, CancellationToken.None);
+        var completed = await sut.Handle(source, CancellationToken.None);
 
         // Assert
         completed.Should().BeFalse();

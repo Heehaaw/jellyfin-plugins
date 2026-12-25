@@ -1,16 +1,16 @@
 # Design and playback flow
 
-The plugin gives an incomplete torrent a Jellyfin library entry. Its small stream link stays in place while the media moves into the final arr library and Transmission keeps
-seeding. After torrent removal, the normal Jellyfin item takes over with each viewer's saved history. Transmission owns downloading and seeding; Jellyfin owns playback.
+The plugin gives an incomplete torrent a Jellyfin library entry. Once arr imports the file and Jellyfin indexes it, the native item takes over with each viewer's saved history.
+Active playback delays the switch. Transmission owns downloading and seeding; Jellyfin owns playback.
 
 ```mermaid
 flowchart LR
     A[Radarr or Sonarr] -->|starts download| T[Transmission]
     T -->|file list and verified pieces| P[Jellyfin plugin]
-    P -->|stream entry while downloading or seeding| J[Jellyfin library and players]
+    P -->|stream entry while downloading| J[Jellyfin library and players]
     A -->|imports completed file| F[Local media library]
     F -->|same entry, imported backing file| P
-    P -->|torrent removed, transfer history| N[Native Jellyfin item]
+    P -->|import verified, transfer history| N[Native Jellyfin item]
 ```
 
 ## Configuration initialization
@@ -55,7 +55,7 @@ error document to the video. HEAD requests report length without starting a torr
 After arr imports the download, the plugin checks the import history against the torrent hash, original filename, byte size, and imported file identity. A matching title or an
 older library copy is insufficient proof. Once the exact import is confirmed, the same stream URL reads the imported local file, including after Transmission removes the torrent.
 
-While the torrent remains in Transmission, the projection owns playback and history. Once the torrent disappears, the plugin revalidates the imported file and lets Jellyfin index it
+After import, the plugin revalidates the imported file and lets Jellyfin index it
 normally. Active readers or playback defer retirement. It transfers every user's state, removes only its generated link/metadata and projected database entry, then archives a small
 completion record. A failed step leaves durable state for retry. The native item then plays without the plugin. See [operations](operations.md) for merge and rollback details.
 

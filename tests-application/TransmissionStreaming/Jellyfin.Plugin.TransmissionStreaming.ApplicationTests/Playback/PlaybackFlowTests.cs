@@ -31,9 +31,7 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
             // Act
             var download = await CaptureDownloadAsync(permanentUrl, activityAddress, cancellationToken);
             var history = await ViewerHistory.SaveAsync(sut, download.ItemId, states);
-            var seeding = await CaptureSeedingAsync(permanentUrl, cancellationToken);
-            await history.ShouldBeRetainedAsync(sut.Api);
-
+            await sut.ImportAsync();
             var handoff = await CaptureHandoffAsync(permanentUrl, cancellationToken);
             await history.ShouldBeRetainedAsync(sut.Api, handoff.ItemId);
 
@@ -41,7 +39,7 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
 
             // Assert
             AssertDownload(download, activityAddress);
-            AssertSeeding(seeding, download.ItemId);
+            (await sut.Swarm.ProgressAsync(cancellationToken)).Complete.Should().BeTrue();
             AssertHandoff(handoff, download.ItemId);
             AssertRestart(restarted, handoff, activityAddress);
             AssertGeneratedFilesRemoved(generatedStream);
@@ -112,28 +110,8 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
         return overview;
     }
 
-    private async Task<SeedingPlayback> CaptureSeedingAsync(string permanentUrl, CancellationToken cancellationToken)
-    {
-        await sut.ImportAsync();
-        using var client = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(60)
-        };
-        var hostUrl = sut.HostStream(permanentUrl);
-        var bytes = await client.GetByteArrayAsync(hostUrl, cancellationToken);
-        var item = await sut.FindItemAsync(true);
-        var status = await sut.Api.RequestAsync("/TransmissionStreaming/status");
-        var entries = JellyfinApi.Field(status, "Entries")!.AsArray();
-        var completed = JellyfinApi.Field(status, "Completed")!.AsArray();
-        var torrent = await sut.Swarm.ProgressAsync(cancellationToken);
-        var itemId = JellyfinApi.Value<string>(item, "Id");
-        return new SeedingPlayback(bytes, itemId, torrent.Complete, entries.Count, completed.Count);
-    }
-
     private async Task<NativePlayback> CaptureHandoffAsync(string permanentUrl, CancellationToken cancellationToken)
     {
-        // Torrent removal is the lifecycle boundary; import alone must keep the projected item.
-        await sut.Swarm.RemoveAsync(cancellationToken);
         var projectionId = new Uri(permanentUrl).Segments.Last();
         var completion = await sut.WaitForCompletionAsync(projectionId);
         var itemId = JellyfinApi.Value<string>(completion, "NativeItemId");
@@ -191,15 +169,6 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
         });
     }
 
-    private void AssertSeeding(SeedingPlayback seeding, string projectedItemId)
-    {
-        seeding.Bytes.Should().Equal(sut.ExpectedBytes);
-        seeding.TorrentComplete.Should().BeTrue();
-        seeding.ItemId.Should().Be(projectedItemId);
-        seeding.ActiveCount.Should().Be(1);
-        seeding.CompletedCount.Should().Be(0);
-    }
-
     private void AssertHandoff(NativePlayback handoff, string projectedItemId)
     {
         handoff.ItemId.Should().NotBe(projectedItemId);
@@ -241,8 +210,6 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
 
     private sealed record DownloadPlayback(string ItemId, string? Overview, bool WasComplete, bool AdvertisedProxy, ProgressivePlayback Playback,
         string LibraryType, string[] LibraryPaths);
-
-    private sealed record SeedingPlayback(byte[] Bytes, string ItemId, bool TorrentComplete, int ActiveCount, int CompletedCount);
 
     private sealed record NativePlayback(JsonNode Completion, string ItemId, string IndexedItemId, byte[] Bytes, HttpStatusCode ProxyStatus, int ActiveCount);
 

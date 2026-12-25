@@ -25,8 +25,8 @@ Each plugin owns Core, Logic, Infrastructure, and Jellyfin adapter projects. `sr
 ## Transmission Streaming
 
 A prototype Jellyfin plugin that makes Radarr- and Sonarr-managed Transmission downloads playable before they finish. Playback stays in Jellyfin, including watched status and
-resume positions. After import, the stream reads the completed file while Transmission keeps seeding. Once the torrent is removed, the plugin transfers each viewer's history to the
-native Jellyfin item and retires its proxy.
+resume positions. Once Sonarr or Radarr imports the file and Jellyfin indexes it, the plugin transfers each viewer's history and retires the idle stream.
+Transmission can keep seeding.
 
 Targets Jellyfin 12.3, .NET 10, and Transmission 4.1.3. Forward playback is the priority; seeking is best effort. Native clients, transcoding, and public-swarm performance still
 need a trial with the intended player.
