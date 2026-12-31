@@ -7,9 +7,9 @@ public readonly record struct HdrSessionKey(Guid UserId, string DeviceId, string
 public interface IHdrSessionStore
 {
     /// <summary>Marks one native playback session for conversion.</summary>
-    void Enable(HdrSessionKey key);
+    void Enable(HdrSessionKey key, HdrConversion conversion);
     /// <summary>Checks and refreshes an unexpired selection.</summary>
-    bool Contains(HdrSessionKey key);
+    HdrConversion? GetConversion(HdrSessionKey key);
     /// <summary>Clears only the specified stopped session.</summary>
     void Remove(HdrSessionKey key);
 }

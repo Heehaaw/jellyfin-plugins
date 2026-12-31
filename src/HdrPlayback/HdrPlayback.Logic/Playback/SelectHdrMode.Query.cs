@@ -16,7 +16,23 @@ public static class SelectHdrMode
             cancellationToken.ThrowIfCancellationRequested();
             var source = query.Context;
             var reason = UnavailableReason(source);
-            return ValueTask.FromResult(new HdrPlaybackDecision(reason is null, source.Requested && reason is null, reason));
+
+            // Keep Natural at SDR reference white. Expand only bright areas in the stronger looks.
+            var conversion = reason is null && source.Requested is { } profile
+                ? new HdrConversion(profile, HighlightBoost(profile))
+                : null;
+            return ValueTask.FromResult(new HdrPlaybackDecision(reason is null, conversion, reason));
+        }
+
+        private static decimal HighlightBoost(HdrProfile profile)
+        {
+            return profile switch
+            {
+                HdrProfile.Natural => 0m,
+                HdrProfile.Cinematic => 0.35m,
+                HdrProfile.Vivid => 0.65m,
+                _ => throw new ArgumentOutOfRangeException(nameof(profile))
+            };
         }
 
         private static string? UnavailableReason(HdrPlaybackContext source)

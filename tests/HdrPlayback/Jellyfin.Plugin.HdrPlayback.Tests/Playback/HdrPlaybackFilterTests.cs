@@ -69,6 +69,7 @@ public sealed class HdrPlaybackFilterTests
 
     [Theory, AutoMoqData]
     internal async Task Should_RegisterNegotiatedNativeSessionWithoutAddingSources(
+        HdrConversion conversion,
         PlaybackInfoResponse source,
         HdrSessionKey key,
         ResultExecutingContext context,
@@ -84,7 +85,7 @@ public sealed class HdrPlaybackFilterTests
         }
 
         Authenticate(context.HttpContext, key);
-        context.HttpContext.Items[HdrRequest.NegotiationKey] = new HdrPlaybackDecision(true, true, null);
+        context.HttpContext.Items[HdrRequest.NegotiationKey] = new HdrPlaybackDecision(true, conversion, null);
         context.Result = new ObjectResult(source);
 
         // Act
@@ -94,12 +95,13 @@ public sealed class HdrPlaybackFilterTests
         source.MediaSources.Select(media => media.Id).Should().Equal(originalIds);
         source.MediaSources.Should().OnlyContain(media => !media.SupportsDirectPlay && !media.SupportsDirectStream && media.SupportsTranscoding);
         source.MediaSources.Should().OnlyContain(media => media.TranscodingUrl!.Contains("Profile=main10") && media.TranscodingUrl.Contains("VideoBitrate=4000000"));
-        sessions.Verify(store => store.Enable(new HdrSessionKey(key.UserId, key.DeviceId, source.PlaySessionId ?? "")), Times.Once);
+        sessions.Verify(store => store.Enable(new HdrSessionKey(key.UserId, key.DeviceId, source.PlaySessionId ?? ""), conversion), Times.Once);
         context.HttpContext.Response.Headers[HdrRequest.AvailableHeader].ToString().Should().Be("true");
     }
 
     [Theory, AutoMoqData]
     internal async Task Should_LabelOnlySelectedHlsOutputAsPq(
+        HdrConversion conversion,
         HdrSessionKey source,
         FileContentResult playlist,
         ResultExecutingContext context,
@@ -112,7 +114,7 @@ public sealed class HdrPlaybackFilterTests
         context.HttpContext.Request.QueryString = new QueryString("?PlaySessionId=" + source.PlaySessionId);
         playlist.FileContents = Encoding.UTF8.GetBytes(nativePlaylist);
         context.Result = playlist;
-        sessions.Setup(store => store.Contains(source)).Returns(true);
+        sessions.Setup(store => store.GetConversion(source)).Returns(conversion);
 
         // Act
         await sut.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(context, context.Filters, context.Result, context.Controller)));
@@ -135,7 +137,7 @@ public sealed class HdrPlaybackFilterTests
         context.HttpContext.Request.QueryString = new QueryString("?PlaySessionId=" + source.PlaySessionId);
         playlist.FileContents = Encoding.UTF8.GetBytes(nativePlaylist);
         context.Result = playlist;
-        sessions.Setup(store => store.Contains(source)).Returns(false);
+        sessions.Setup(store => store.GetConversion(source)).Returns((HdrConversion?)null);
 
         // Act
         await sut.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(context, context.Filters, context.Result, context.Controller)));
@@ -197,6 +199,7 @@ public sealed class HdrPlaybackFilterTests
 
     [Theory, AutoMoqData]
     internal async Task Should_ForceOneNativeTranscodeWhileRetainingPlaybackSettings(
+        HdrConversion conversion,
         PlaybackRequest source,
         User user,
         Movie item,
@@ -234,7 +237,7 @@ public sealed class HdrPlaybackFilterTests
         sources.Setup(manager => manager.GetMediaSource(item, source.MediaSourceId, null, true, It.IsAny<CancellationToken>())).ReturnsAsync(media);
         configuration.Setup(manager => manager.GetConfiguration("encoding")).Returns(encoding);
         sender.Setup(dispatcher => dispatcher.Send(It.IsAny<SelectHdrMode.Query>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HdrPlaybackDecision(true, true, null));
+            .ReturnsAsync(new HdrPlaybackDecision(true, conversion, null));
         JsonNode? bound = null;
 
         // Act
@@ -262,6 +265,7 @@ public sealed class HdrPlaybackFilterTests
 
     [Theory, AutoMoqData]
     internal async Task Should_NegotiateSelectedConversionAgainstTheOriginalSource(
+        HdrConversion conversion,
         PlaybackRequest source,
         User user,
         Movie item,
@@ -282,7 +286,7 @@ public sealed class HdrPlaybackFilterTests
         context.HttpContext.Request.Path = "/Items/" + item.Id + "/PlaybackInfo";
         context.RouteData.Values["itemId"] = item.Id;
         source.DeviceProfile.TranscodingProfiles[0].Type = DlnaProfileType.Video;
-        var selectedId = HdrMediaSourceVariants.Prefix + source.MediaSourceId;
+        var selectedId = "hdr-cinematic:" + source.MediaSourceId;
         var body = JsonSerializer.SerializeToNode(source)!.AsObject();
         body["MediaSourceId"] = selectedId;
         context.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body.ToJsonString()));
@@ -291,7 +295,7 @@ public sealed class HdrPlaybackFilterTests
         sources.Setup(manager => manager.GetMediaSource(item, source.MediaSourceId, null, true, It.IsAny<CancellationToken>())).ReturnsAsync(media);
         configuration.Setup(manager => manager.GetConfiguration("encoding")).Returns(encoding);
         sender.Setup(dispatcher => dispatcher.Send(It.IsAny<SelectHdrMode.Query>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HdrPlaybackDecision(true, true, null));
+            .ReturnsAsync(new HdrPlaybackDecision(true, conversion, null));
         JsonNode? bound = null;
 
         // Act
@@ -311,7 +315,8 @@ public sealed class HdrPlaybackFilterTests
         bound["SubtitleStreamIndex"]!.GetValue<int>().Should().Be(source.SubtitleStreamIndex);
         bound["DeviceProfile"]!["TranscodingProfiles"]![0]!["VideoCodec"]!.GetValue<string>().Should().Be("hevc");
         context.HttpContext.Items[HdrRequest.SourceKey].Should().Be(selectedId);
-        sender.Verify(dispatcher => dispatcher.Send(It.Is<SelectHdrMode.Query>(query => query.Context.Requested), It.IsAny<CancellationToken>()), Times.Once);
+        const HdrProfile expected = HdrProfile.Cinematic;
+        sender.Verify(dispatcher => dispatcher.Send(It.Is<SelectHdrMode.Query>(query => query.Context.Requested == expected), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory, AutoMoqData]
@@ -346,13 +351,14 @@ public sealed class HdrPlaybackFilterTests
 
     [Theory, AutoMoqData]
     internal async Task Should_MapBoundLegacyArgumentsWithoutChangingQuality(
+        HdrConversion conversion,
         string source,
         int bitrate,
         ActionExecutingContext context,
         HdrPlaybackFilter sut)
     {
         // Arrange
-        context.HttpContext.Items[HdrRequest.NegotiationKey] = new HdrPlaybackDecision(true, true, null);
+        context.HttpContext.Items[HdrRequest.NegotiationKey] = new HdrPlaybackDecision(true, conversion, null);
         context.HttpContext.Items[HdrRequest.SourceKey] = HdrMediaSourceVariants.Prefix + source;
         context.ActionArguments["mediaSourceId"] = HdrMediaSourceVariants.Prefix + source;
         context.ActionArguments["enableDirectPlay"] = true;

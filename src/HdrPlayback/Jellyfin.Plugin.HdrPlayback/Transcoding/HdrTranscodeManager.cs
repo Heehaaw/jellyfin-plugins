@@ -17,9 +17,9 @@ internal sealed class HdrTranscodeManager(ITranscodeManager inner, IHdrSessionSt
         string? workingDirectory = null)
     {
         var key = new HdrSessionKey(userId, state.Request.DeviceId ?? "", state.Request.PlaySessionId ?? "");
-        if (sessions.Contains(key))
+        if (sessions.GetConversion(key) is { } conversion)
         {
-            commandLineArguments = transformer.Transform(commandLineArguments);
+            commandLineArguments = transformer.Transform(commandLineArguments, conversion);
         }
 
         // The original manager retains process ownership, permissions, throttling, progress and cleanup.

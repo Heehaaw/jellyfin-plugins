@@ -5,6 +5,7 @@ using AutoFixture.AutoMoq;
 using AutoFixture.Xunit2;
 using FluentAssertions;
 using Xunit;
+using HdrPlayback.Core.Playback;
 using HdrPlayback.Logic.Playback;
 
 public sealed class SelectHdrModeTests
@@ -21,7 +22,25 @@ public sealed class SelectHdrModeTests
         // Assert
         result.Available.Should().BeTrue();
         result.Enabled.Should().BeTrue();
+        result.Conversion!.HighlightBoost.Should().Be(0m);
         result.Reason.Should().BeNull();
+    }
+
+    [Theory, AutoMoqData]
+    internal async Task Should_ReserveTheStrongestHighlightsForVivid(SelectHdrMode.Query source, SelectHdrMode.Handler sut)
+    {
+        // Arrange
+        source = Supported(source);
+        var cinematic = source with { Context = source.Context with { Requested = HdrProfile.Cinematic } };
+        var vivid = source with { Context = source.Context with { Requested = HdrProfile.Vivid } };
+
+        // Act
+        var film = await sut.Handle(cinematic, CancellationToken.None);
+        var animation = await sut.Handle(vivid, CancellationToken.None);
+
+        // Assert
+        film.Conversion!.HighlightBoost.Should().BePositive();
+        animation.Conversion!.HighlightBoost.Should().BeGreaterThan(film.Conversion.HighlightBoost);
     }
 
     [Theory, AutoMoqData]
@@ -33,7 +52,7 @@ public sealed class SelectHdrModeTests
         {
             Context = source.Context with
             {
-                Requested = false
+                Requested = null
             }
         };
 
@@ -136,7 +155,7 @@ public sealed class SelectHdrModeTests
         {
             Context = source.Context with
             {
-                Requested = true,
+                Requested = HdrProfile.Natural,
                 SourceIsSdr = true,
                 ClientSupportsHdr = true,
                 CanTranscode = true,
@@ -153,7 +172,7 @@ public sealed class SelectHdrModeTests
         {
             Context = source.Context with
             {
-                Requested = false,
+                Requested = null,
                 SourceIsSdr = true,
                 ClientSupportsHdr = null,
                 CanTranscode = true,

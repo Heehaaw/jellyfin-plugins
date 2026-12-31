@@ -6,37 +6,37 @@ using System.Collections.Concurrent;
 internal sealed class HdrSessionStore(TimeProvider timeProvider) : IHdrSessionStore
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(6);
-    private readonly ConcurrentDictionary<HdrSessionKey, long> sessions = new();
+    private readonly ConcurrentDictionary<HdrSessionKey, (HdrConversion Conversion, long Timestamp)> sessions = new();
 
-    public void Enable(HdrSessionKey key)
+    public void Enable(HdrSessionKey key, HdrConversion conversion)
     {
         foreach (var entry in sessions)
         {
-            if (timeProvider.GetElapsedTime(entry.Value) >= Retention)
+            if (timeProvider.GetElapsedTime(entry.Value.Timestamp) >= Retention)
             {
-                sessions.TryRemove(entry.Key, out _);
+                sessions.TryRemove(entry);
             }
         }
 
-        sessions[key] = timeProvider.GetTimestamp();
+        sessions[key] = (conversion, timeProvider.GetTimestamp());
     }
 
-    public bool Contains(HdrSessionKey key)
+    public HdrConversion? GetConversion(HdrSessionKey key)
     {
-        if (!sessions.TryGetValue(key, out var timestamp))
+        if (!sessions.TryGetValue(key, out var session))
         {
-            return false;
+            return null;
         }
 
-        if (timeProvider.GetElapsedTime(timestamp) >= Retention)
+        if (timeProvider.GetElapsedTime(session.Timestamp) >= Retention)
         {
-            sessions.TryRemove(key, out _);
-            return false;
+            sessions.TryRemove(KeyValuePair.Create(key, session));
+            return null;
         }
 
         // Repeated lookups refresh active sessions; retention only bounds abandoned negotiations.
-        sessions[key] = timeProvider.GetTimestamp();
-        return true;
+        sessions.TryUpdate(key, (session.Conversion, timeProvider.GetTimestamp()), session);
+        return session.Conversion;
     }
 
     public void Remove(HdrSessionKey key)

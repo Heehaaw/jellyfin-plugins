@@ -19,7 +19,8 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
     public async Task VerifyMenuAsync(HdrJellyfinFixture server, CancellationToken cancellationToken)
     {
         await StartAsync(server, cancellationToken);
-        await VerifyVideoSelectionAsync(server);
+        await VerifyVideoSelectionAsync(server, 390);
+        await VerifyVideoSelectionAsync(server, 1600);
         var errors = new List<string>();
         foreach (var viewport in new[] { new ViewportSize { Width = 1600, Height = 1000 }, new ViewportSize { Width = 390, Height = 844 } })
         {
@@ -31,7 +32,7 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
             await PlayAsync(page, server);
             await page.Mouse.MoveAsync(viewport.Width / 2, viewport.Height / 2);
             await page.Locator(".btnVideoOsdSettings:visible").ClickAsync();
-            await Expect(MenuItem(page, "HDR conversion")).ToBeVisibleAsync();
+            await Expect(MenuItem(page, "Generated HDR Natural")).ToBeVisibleAsync();
             await Expect(MenuItem(page, "Quality")).ToBeVisibleAsync();
             if (viewport.Width > 600)
             {
@@ -50,10 +51,10 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
                     explanation.TrySetResult(dialog.Message);
                     await dialog.AcceptAsync();
                 };
-                await MenuItem(page, "HDR conversion").ClickAsync();
+                await MenuItem(page, "Generated HDR Natural").ClickAsync();
                 var unavailableReason = await explanation.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
                 unavailableReason.Should().Contain("VA-API");
-                await Expect(MenuItem(page, "HDR conversion")).ToHaveCountAsync(0);
+                await Expect(MenuItem(page, "Generated HDR Natural")).ToHaveCountAsync(0);
             }
         }
 
@@ -78,7 +79,7 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
         await convertedPage.Mouse.MoveAsync(640, 360);
         await convertedPage.Locator(".btnVideoOsdSettings:visible").ClickAsync();
         await Expect(MenuItem(convertedPage, "Quality")).ToBeVisibleAsync();
-        await Expect(MenuItem(convertedPage, "HDR conversion")).ToHaveCountAsync(0);
+        await Expect(MenuItem(convertedPage, "Generated HDR Natural")).ToHaveCountAsync(0);
         await MenuItem(convertedPage, "Quality").ClickAsync();
         var convertedAutomatic = convertedPage.Locator(".actionSheetMenuItem[data-id='0']");
         await Expect(convertedAutomatic).ToBeVisibleAsync();
@@ -87,26 +88,39 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
         errors.Should().BeEmpty("the extended native menu must run without JavaScript exceptions");
     }
 
-    private async Task VerifyVideoSelectionAsync(HdrJellyfinFixture server)
+    private async Task VerifyVideoSelectionAsync(HdrJellyfinFixture server, int width)
     {
-        await using var context = await browser!.NewContextAsync();
+        await using var context = await browser!.NewContextAsync(new BrowserNewContextOptions
+        {
+            ViewportSize = new ViewportSize { Width = width, Height = 900 }
+        });
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(10_000);
+        var profiles = new Dictionary<string, string>
+        {
+            ["hdr-conversion:"] = "Generated HDR Natural (drama)",
+            ["hdr-cinematic:"] = "Generated HDR Cinematic (action)",
+            ["hdr-vivid:"] = "Generated HDR Vivid (animation)"
+        };
         // The real CPU-only host hides conversion choices. Supply the advertised DTO to exercise its real details view.
-        await page.RouteAsync("**/Items/" + server.MovieId + "*", async route =>
+        await page.RouteAsync("**/Items/*" + server.MovieId + "*", async route =>
         {
             var response = await route.FetchAsync();
             var body = JsonNode.Parse(await response.TextAsync())!;
             var sources = body["MediaSources"]?.AsArray();
             if (sources is { Count: > 0 })
             {
-                var converted = sources[0]!.DeepClone();
-                converted["Id"] = "hdr-conversion:" + sources[0]!["Id"]!.GetValue<string>();
-                converted["Name"] = "HDR (converted)";
-                converted["SupportsDirectPlay"] = false;
-                converted["SupportsDirectStream"] = false;
-                converted["TranscodingUrl"] = null;
-                sources.Add(converted);
+                foreach (var (prefix, label) in profiles)
+                {
+                    var converted = sources[0]!.DeepClone();
+                    converted["Id"] = prefix + sources[0]!["Id"]!.GetValue<string>();
+                    converted["Name"] = label;
+                    converted["SupportsDirectPlay"] = false;
+                    converted["SupportsDirectStream"] = false;
+                    converted["TranscodingUrl"] = null;
+                    sources.Add(converted);
+                }
+
                 body["MediaSourceCount"] = sources.Count;
             }
 
@@ -119,19 +133,34 @@ internal sealed class HdrPlayerBrowser : IAsyncDisposable
         await page.GotoAsync($"{HdrJellyfinFixture.InternalAddress}/web/#/details?id={server.MovieId}&serverId={server.ServerId}");
         var video = page.Locator(".selectVideo:visible");
         await Expect(video).ToBeEnabledAsync();
-        await Expect(video.Locator("option")).ToHaveCountAsync(2);
+        await Expect(video.Locator("option")).ToHaveCountAsync(4);
         var originalTrack = await video.InputValueAsync();
         var source = page.Locator(".selectSource");
         var originalSource = await source.InputValueAsync();
         var audio = await page.Locator(".selectAudio").InputValueAsync();
         var subtitles = await page.Locator(".selectSubtitles").InputValueAsync();
-        await video.SelectOptionAsync(new SelectOptionValue { Label = "HDR (converted)" });
-        await Expect(source).ToHaveValueAsync("hdr-conversion:" + originalSource);
+        foreach (var (prefix, label) in profiles)
+        {
+            await video.SelectOptionAsync(prefix + originalSource);
+            await Expect(video.Locator("option:checked")).ToHaveAttributeAsync("title", label);
+            await Expect(source).ToHaveValueAsync(prefix + originalSource);
+            await Expect(video).ToHaveValueAsync(prefix + originalSource);
+            var remainingWidth = await video.EvaluateAsync<double>("""
+                select => {
+                    const style = getComputedStyle(select);
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    ctx.font = style.fontSize + ' ' + style.fontFamily;
+                    return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - ctx.measureText(select.selectedOptions[0].text).width;
+                }
+                """);
+            remainingWidth.Should().BeGreaterThanOrEqualTo(0, $"{label} should fit at {width}px");
+        }
+
         await Expect(page.Locator(".selectAudio")).ToHaveValueAsync(audio);
         await Expect(page.Locator(".selectSubtitles")).ToHaveValueAsync(subtitles);
         await video.SelectOptionAsync(originalTrack);
         await Expect(source).ToHaveValueAsync(originalSource);
-        await Expect(video.Locator("option")).ToHaveCountAsync(2);
+        await Expect(video.Locator("option")).ToHaveCountAsync(4);
     }
 
     private async Task StartAsync(HdrJellyfinFixture server, CancellationToken cancellationToken)

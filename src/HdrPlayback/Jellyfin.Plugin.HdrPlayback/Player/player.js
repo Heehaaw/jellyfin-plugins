@@ -92,7 +92,7 @@
             }
             const status = availability.get(itemId);
             return {
-                name: 'HDR conversion',
+                name: 'Generated HDR Natural',
                 id: 'hdr-playback',
                 asideText: (active.enabled || (status && status.selectedSource)) ? 'On' : (status && !status.available ? 'Unavailable' : 'Off')
             };

@@ -1,16 +1,12 @@
 namespace HdrPlayback.Infrastructure.Transcoding;
 
+using Core.Playback;
 using Core.Transcoding;
+using System.Text;
 
 internal sealed class HdrCommandTransformer : IHdrCommandTransformer
 {
-    // Modern Mesa exports VA-API frames through DRM; the final conversion clears incompatible surface metadata.
-    internal const string ConversionFilter = "hwmap=derive_device=drm,format=drm_prime," +
-                                             "libplacebo=format=p010le:colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:" +
-                                             "range=tv:tonemapping=spline:inverse_tonemapping=1," +
-                                             "hwmap=derive_device=vaapi,format=vaapi,scale_vaapi=format=p010";
-
-    public string Transform(string arguments)
+    public string Transform(string arguments, HdrConversion conversion)
     {
         var tokens = FfmpegArguments.Parse(arguments);
         var encoder = Find(tokens, IsVideoEncoder);
@@ -19,7 +15,7 @@ internal sealed class HdrCommandTransformer : IHdrCommandTransformer
             throw new NotSupportedException("HDR conversion requires the configured HEVC VA-API encoder.");
         }
 
-        AddConversionFilter(tokens);
+        AddConversionFilter(tokens, ConversionFilter(conversion));
         Set(tokens, IsVideoProfile, "-profile:v:0", "main10");
         Set(tokens, token => token == "-color_primaries", "-color_primaries", "bt2020");
         Set(tokens, token => token == "-color_trc", "-color_trc", "smpte2084");
@@ -28,26 +24,52 @@ internal sealed class HdrCommandTransformer : IHdrCommandTransformer
         return FfmpegArguments.Format(tokens);
     }
 
-    private static void AddConversionFilter(List<string> tokens)
+    private static string ConversionFilter(HdrConversion conversion)
+    {
+        // Keep the SDR grade in PQ. Unbounded inverse mapping can stretch ordinary white to the PQ ceiling.
+        var shader = conversion.HighlightBoost == 0 ? "" : HighlightShader(conversion.HighlightBoost);
+        return "hwmap=derive_device=drm,format=drm_prime," +
+               "libplacebo=format=p010le:colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:" +
+               $"range=tv:inverse_tonemapping=0{shader}," +
+               "hwmap=derive_device=vaapi,format=vaapi,scale_vaapi=format=p010";
+    }
+
+    private static string HighlightShader(decimal boost)
+    {
+        // MAIN runs on nonlinear source RGB. A shared gain preserves channel ratios and leaves midtones alone.
+        var shader = FormattableString.Invariant($$"""
+            //!HOOK MAIN
+            //!BIND HOOKED
+            vec4 hook() {
+                vec4 color = HOOKED_tex(HOOKED_pos);
+                float luma = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+                color.rgb *= 1.0 + {{boost}} * smoothstep(0.65, 1.0, luma);
+                return color;
+            }
+            """);
+        return ":custom_shader_bin=" + Convert.ToHexString(Encoding.UTF8.GetBytes(shader));
+    }
+
+    private static void AddConversionFilter(List<string> tokens, string conversionFilter)
     {
         var filter = Find(tokens, token => token is "-vf" or "-filter:v" or "-filter:v:0");
         var complex = Find(tokens, token => token == "-filter_complex");
         if (filter >= 0 && complex < 0)
         {
-            tokens[filter + 1] += "," + ConversionFilter;
+            tokens[filter + 1] += "," + conversionFilter;
             return;
         }
 
         if (complex >= 0 && filter < 0)
         {
-            AppendToMappedVideo(tokens, complex);
+            AppendToMappedVideo(tokens, complex, conversionFilter);
             return;
         }
 
         throw new NotSupportedException("This native video filter layout is not supported for HDR conversion.");
     }
 
-    private static void AppendToMappedVideo(List<string> tokens, int complex)
+    private static void AppendToMappedVideo(List<string> tokens, int complex, string conversionFilter)
     {
         var mappings = Enumerable.Range(0, tokens.Count - 1)
             .Where(index => tokens[index] == "-map" && tokens[index + 1].StartsWith('[') && tokens[index + 1].EndsWith(']'))
@@ -57,7 +79,7 @@ internal sealed class HdrCommandTransformer : IHdrCommandTransformer
         if (mappings.Length == 0 && finalStage.StartsWith("scale_vaapi=", StringComparison.Ordinal) && finalStage.IndexOfAny([';', '[', ']']) < 0)
         {
             // Jellyfin's Vulkan subtitle compositor leaves its final VA-API video output unlabelled.
-            tokens[complex + 1] += "," + ConversionFilter;
+            tokens[complex + 1] += "," + conversionFilter;
             return;
         }
 
@@ -69,7 +91,7 @@ internal sealed class HdrCommandTransformer : IHdrCommandTransformer
         var mapped = mappings[0] + 1;
         var output = tokens[mapped];
         // Append after native scaling and subtitle composition, so their geometry and timing remain Jellyfin-owned.
-        tokens[complex + 1] += $";{output}{ConversionFilter}[hdr_playback]";
+        tokens[complex + 1] += $";{output}{conversionFilter}[hdr_playback]";
         tokens[mapped] = "[hdr_playback]";
     }
 

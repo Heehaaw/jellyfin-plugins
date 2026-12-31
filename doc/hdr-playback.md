@@ -1,18 +1,25 @@
 # HDR Playback
 
-HDR Playback adds **HDR (converted)** to the pre-playback **Video** box beside Audio and Subtitles. The existing video name stays unchanged. The choice uses a transient
-source identity on the same movie or episode, then negotiates a normal Jellyfin transcode against the original file. It creates no additional library entry or stored movie version.
+The pre-playback **Video** box keeps the original track selected by default and offers three generated HDR profiles for eligible SDR sources.
+
+- **Generated HDR Natural (drama)** preserves the SDR grade in a PQ signal without boosting highlights.
+- **Generated HDR Cinematic (action)** gently lifts bright areas.
+- **Generated HDR Vivid (animation)** applies a stronger highlight lift.
+
+Narrow Video boxes show **Generated HDR Low**, **Mid**, and **Max** respectively. The full labels remain available as tooltips.
+
+Each choice uses a transient source identity on the same movie or episode and negotiates a normal Jellyfin transcode against the original file.
 Audio and subtitle selections survive switching between the original and converted video. A movie with multiple physical versions keeps its native Version selector.
 
-The bundled web frontend also has an **HDR conversion** toggle beside Quality in player settings. That toggle is hidden when **HDR (converted)** was selected before playback;
-choose the original video to turn conversion off. For playback started from the original source, the toggle starts off and can request conversion during playback.
+The bundled web frontend also has a **Generated HDR Natural** toggle beside Quality. When a generated profile was selected before playback, the toggle is hidden.
+Choose the original video to turn conversion off. For playback started from the original source, the toggle starts off and can request conversion during playback.
 Both paths extend the same native FFmpeg process; neither starts a second encoder.
 
 This is synthesized HDR from SDR, not recovery of information missing from the source. Existing HDR sources stay on Jellyfin's normal playback path.
 
 ## Requirements and current scope
 
-HDR Playback uses Jellyfin's existing encoding configuration. Conversion parameters are fixed; HDR selection is per playback.
+HDR Playback uses Jellyfin's existing encoding configuration. Profile selection is per playback.
 
 - Jellyfin server and bundled web client 12.3, with jellyfin-ffmpeg 8.
 - Linux with an AMD GPU, configured VA-API hardware encoding, HEVC encoding enabled, and working Vulkan/DRM interop plus libplacebo.
@@ -48,7 +55,8 @@ forcing video transcoding. It retains native bitrate and resolution limits, sele
 Changing Quality keeps the current HDR selection. Changing items or stopping playback clears it. Seeking can restart native transcoding without losing HDR mode.
 
 After native scaling and subtitle composition, the additional filters map VA-API frames through DRM into libplacebo, convert to BT.2020/PQ, then return 10-bit frames to the
-same HEVC VA-API encoder. The output URL requests Main10 and the HLS master playlist advertises PQ. The session key includes the authenticated user, device, and native play-session
+same HEVC VA-API encoder. Cinematic and Vivid use a libplacebo shader after subtitle composition, so bright burned-in text can also be boosted.
+The output URL requests Main10 and the HLS master playlist advertises PQ. The session key includes the authenticated user, device, and native play-session
 ID so simultaneous players do not share selection or reuse each other's output.
 
 Any input resolved by Jellyfin can reach this path, including Transmission's guarded HTTP stream. HDR Playback does not call Transmission RPC or open incomplete torrent files.
@@ -58,7 +66,7 @@ Native streaming continues to own range requests and missing-piece waits. The na
 
 ```sh
 dotnet test JellyfinPlugins.slnx -c Release --filter 'FullyQualifiedName~.Tests.'
-node --test tests/HdrPlayback/Player/player.test.cjs
+node --test tests/HdrPlayback/Player/*.test.cjs
 dotnet test tests-integration/HdrPlayback/HdrPlayback.IntegrationTests -c Release
 dotnet test tests-application/HdrPlayback/Jellyfin.Plugin.HdrPlayback.ApplicationTests -c Release
 ```

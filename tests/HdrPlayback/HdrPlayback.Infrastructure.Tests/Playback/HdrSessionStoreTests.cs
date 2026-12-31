@@ -12,52 +12,52 @@ using Microsoft.Extensions.Time.Testing;
 public sealed class HdrSessionStoreTests
 {
     [Theory, AutoMoqData]
-    internal void Should_IsolatePlaybackSessions(HdrSessionKey source, HdrSessionStore sut)
+    internal void Should_IsolatePlaybackSessions(HdrSessionKey source, HdrConversion conversion, HdrSessionStore sut)
     {
         // Arrange
-        sut.Enable(source);
+        sut.Enable(source, conversion);
         var other = source with
         {
             PlaySessionId = source.PlaySessionId + "-other"
         };
 
         // Act
-        var selected = sut.Contains(source);
-        var unrelated = sut.Contains(other);
+        var selected = sut.GetConversion(source);
+        var unrelated = sut.GetConversion(other);
 
         // Assert
-        selected.Should().BeTrue();
-        unrelated.Should().BeFalse();
+        selected.Should().Be(conversion);
+        unrelated.Should().BeNull();
     }
 
     [Theory, AutoMoqData]
-    internal void Should_ExpireAbandonedSessions(HdrSessionKey source, [Frozen] FakeTimeProvider clock, HdrSessionStore sut)
+    internal void Should_ExpireAbandonedSessions(HdrSessionKey source, HdrConversion conversion, [Frozen] FakeTimeProvider clock, HdrSessionStore sut)
     {
         // Arrange
-        sut.Enable(source);
+        sut.Enable(source, conversion);
         clock.Advance(TimeSpan.FromHours(7));
 
         // Act
-        var result = sut.Contains(source);
+        var result = sut.GetConversion(source);
 
         // Assert
-        result.Should().BeFalse();
+        result.Should().BeNull();
     }
 
     [Theory, AutoMoqData]
-    internal void Should_RetainActiveSessionsAcrossLongPlayback(HdrSessionKey source, [Frozen] FakeTimeProvider clock, HdrSessionStore sut)
+    internal void Should_RetainActiveSessionsAcrossLongPlayback(HdrSessionKey source, HdrConversion conversion, [Frozen] FakeTimeProvider clock, HdrSessionStore sut)
     {
         // Arrange
-        sut.Enable(source);
+        sut.Enable(source, conversion);
         clock.Advance(TimeSpan.FromHours(5));
-        _ = sut.Contains(source);
+        _ = sut.GetConversion(source);
         clock.Advance(TimeSpan.FromHours(5));
 
         // Act
-        var result = sut.Contains(source);
+        var result = sut.GetConversion(source);
 
         // Assert
-        result.Should().BeTrue();
+        result.Should().Be(conversion);
     }
 
     private sealed class AutoMoqDataAttribute() : AutoDataAttribute(() =>

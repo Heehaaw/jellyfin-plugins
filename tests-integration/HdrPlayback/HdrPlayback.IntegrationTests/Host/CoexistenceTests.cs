@@ -79,7 +79,7 @@ public sealed class CoexistenceTests
         var transmission = scope.ServiceProvider.GetRequiredService<IMediator>();
         context = context with
         {
-            Requested = true,
+            Requested = HdrProfile.Natural,
             SourceIsSdr = true,
             ClientSupportsHdr = true,
             CanTranscode = true,

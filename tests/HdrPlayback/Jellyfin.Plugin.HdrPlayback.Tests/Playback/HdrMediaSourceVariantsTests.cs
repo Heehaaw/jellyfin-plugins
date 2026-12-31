@@ -4,6 +4,7 @@ using AutoFixture;
 using AutoFixture.AutoMoq;
 using AutoFixture.Xunit2;
 using FluentAssertions;
+using global::HdrPlayback.Core.Playback;
 using Jellyfin.Plugin.HdrPlayback.Playback;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -21,10 +22,10 @@ public sealed class HdrMediaSourceVariantsTests
 
         // Act
         var choices = HdrMediaSourceVariants.AddChoices([source], new HashSet<string> { source.Id });
-        var converted = choices.Last();
+        var converted = choices[1];
 
         // Assert
-        choices.Should().HaveCount(2);
+        choices.Should().HaveCount(4);
         choices.First().Should().BeSameAs(source);
         converted.Id.Should().Be(HdrMediaSourceVariants.Prefix + source.Id);
         converted.Path.Should().Be(source.Path);
@@ -33,7 +34,12 @@ public sealed class HdrMediaSourceVariantsTests
         converted.SupportsDirectPlay.Should().BeFalse();
         converted.SupportsDirectStream.Should().BeFalse();
         converted.TranscodingUrl.Should().BeNull();
-        converted.Name.Should().Contain(source.Name).And.Contain(HdrMediaSourceVariants.Label);
+        converted.Name.Should().Contain(source.Name).And.Contain(HdrMediaSourceVariants.Label(HdrProfile.Natural));
+        foreach (var choice in choices.Skip(1))
+        {
+            HdrMediaSourceVariants.OriginalId(choice.Id, out var profile).Should().Be(source.Id);
+            choice.Name.Should().Contain(HdrMediaSourceVariants.Label(profile!.Value));
+        }
     }
 
     [Theory, AutoMoqData]

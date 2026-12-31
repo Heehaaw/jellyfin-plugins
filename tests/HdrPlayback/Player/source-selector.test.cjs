@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const script = fs.readFileSync(path.join(__dirname, '../../../src/HdrPlayback/Jellyfin.Plugin.HdrPlayback/Player/source-selector.js'), 'utf8');
 
-function environment(eligible = true) {
+function environment(eligible = true, clientWidth = 500) {
     const originalId = 'original-media-source';
     const convertedId = `hdr-conversion:${originalId}`;
     let observed;
@@ -28,7 +28,7 @@ function environment(eligible = true) {
         return result;
     };
     const video = {
-        options: [option('0', '1080p H264')], value: '0', disabled: true,
+        clientWidth, options: [option('0', '1080p H264')], value: '0', disabled: true,
         classList: { contains: name => name === 'selectVideo' },
         add(value) { this.options.push(value); },
         hasAttribute(name) { return name === 'disabled' && this.disabled; },
@@ -39,7 +39,8 @@ function environment(eligible = true) {
     const subtitles = { options: [option('-1'), option('3')], value: '3' };
     const version = { hidden: false, classList: { toggle(name, value) { version.hidden = value; } } };
     const sources = {
-        options: [option(originalId, 'Original'), ...(eligible ? [option(convertedId, 'HDR (converted)')] : [])], value: originalId,
+        options: [option(originalId, 'Original'), ...(eligible ? [option(convertedId), option('hdr-cinematic:' + originalId), option('hdr-vivid:' + originalId)] : [])],
+        value: originalId,
         dispatchEvent() {
             video.options = [option('0', '1080p H264')]; video.value = '0'; video.disabled = true; observed?.();
             audio.value = '1'; subtitles.value = '-1';
@@ -53,7 +54,11 @@ function environment(eligible = true) {
         querySelectorAll: () => [form],
         createElement: () => option('')
     };
-    vm.runInNewContext(script, { window: {}, document, MutationObserver: class { constructor(callback) { observed = callback; } observe() {} }, queueMicrotask: callback => pending.push(callback), Event });
+    vm.runInNewContext(script, {
+        window: { addEventListener() {} }, document,
+        MutationObserver: class { constructor(callback) { observed = callback; } observe() {} },
+        queueMicrotask: callback => pending.push(callback), Event
+    });
     flush();
     return { sources, video, audio, subtitles, version, originalId, convertedId, textChanges: () => textChanges, select: value => { video.value = value; change({ target: video }); flush(); } };
 }
@@ -61,10 +66,16 @@ function environment(eligible = true) {
 test('adds HDR beside the existing video name without inventing a physical track', () => {
     const env = environment();
     assert.equal(env.video.options[0].textContent, '1080p H264');
-    assert.equal(env.video.options[1].textContent, 'HDR (converted)');
+    assert.equal(env.video.options[1].textContent, 'Generated HDR Natural (drama)');
     assert.equal(env.video.disabled, false);
     assert.equal(env.sources.value, env.originalId);
     assert.equal(env.version.hidden, true);
+});
+
+test('narrow selectors retain the full movie hint in the tooltip', () => {
+    const env = environment(true, 151);
+    assert.equal(env.video.options[2].textContent, 'Generated HDR Mid');
+    assert.equal(env.video.options[2].title, 'Generated HDR Cinematic (action)');
 });
 
 test('HDR and Original route through native source selection and preserve selected audio and subtitles', () => {
@@ -74,11 +85,16 @@ test('HDR and Original route through native source selection and preserve select
     assert.equal(env.video.value, env.convertedId);
     assert.equal(env.audio.value, '2');
     assert.equal(env.subtitles.value, '3');
+    for (const prefix of ['hdr-cinematic:', 'hdr-vivid:']) {
+        env.select(prefix + env.originalId);
+        assert.equal(env.sources.value, prefix + env.originalId);
+        assert.equal(env.video.value, env.sources.value);
+    }
     env.select('0');
     assert.equal(env.sources.value, env.originalId);
     assert.equal(env.audio.value, '2');
     assert.equal(env.subtitles.value, '3');
-    assert.equal(env.video.options.length, 2);
+    assert.equal(env.video.options.length, 4);
 });
 
 test('keeps native video display disabled when no conversion source is offered', () => {
@@ -90,7 +106,7 @@ test('keeps native video display disabled when no conversion source is offered',
 
 test('native details mutations settle after inserting the converted choice', () => {
     const env = environment();
-    assert.equal(env.textChanges(), 1);
+    assert.equal(env.textChanges(), 3);
     env.select(env.convertedId);
-    assert.equal(env.textChanges(), 2);
+    assert.equal(env.textChanges(), 6);
 });

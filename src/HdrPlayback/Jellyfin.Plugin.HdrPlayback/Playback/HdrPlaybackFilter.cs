@@ -100,7 +100,7 @@ internal sealed class HdrPlaybackFilter(
         }
 
         var sourceId = request.Query["MediaSourceId"].FirstOrDefault() ?? Read<string>(body, "MediaSourceId") ?? item.Id.ToString("N");
-        var originalId = HdrMediaSourceVariants.OriginalId(sourceId);
+        var originalId = HdrMediaSourceVariants.OriginalId(sourceId, out var requested);
         if (originalId is not null)
         {
             context.HttpContext.Items[HdrRequest.SourceKey] = sourceId;
@@ -117,7 +117,11 @@ internal sealed class HdrPlaybackFilter(
             cancellationToken: request.HttpContext.RequestAborted
         ).ConfigureAwait(false);
         var profile = Get(body, "DeviceProfile")?.Deserialize<DeviceProfile>(JsonOptions);
-        var requested = originalId is not null || request.Headers[HdrRequest.ModeHeader] == "true";
+        if (requested is null && request.Headers[HdrRequest.ModeHeader] == "true")
+        {
+            requested = HdrProfile.Natural;
+        }
+
         var allowTranscoding = bool.TryParse(request.Query["EnableTranscoding"], out var fromQuery) ? fromQuery : Read<bool?>(body, "EnableTranscoding") != false;
         var facts = new HdrPlaybackContext(
             Requested: requested,
@@ -128,7 +132,7 @@ internal sealed class HdrPlaybackFilter(
         );
         var decision = await sender.Send(new SelectHdrMode.Query(facts), request.HttpContext.RequestAborted).ConfigureAwait(false);
         context.HttpContext.Items[HdrRequest.NegotiationKey] = decision;
-        if (requested && !decision.Available)
+        if (requested.HasValue && !decision.Available)
         {
             context.Result = new BadRequestObjectResult(
                 new ProblemDetails
@@ -245,7 +249,7 @@ internal sealed class HdrPlaybackFilter(
             context.HttpContext.Response.Headers[HdrRequest.ReasonHeader] = decision.Reason ?? "";
             var selectedSource = context.HttpContext.Items[HdrRequest.SourceKey] as string;
             context.HttpContext.Response.Headers[HdrRequest.SourceHeader] = selectedSource is not null && decision.Enabled ? "true" : "false";
-            if (decision.Enabled && context.Result is ObjectResult { Value: PlaybackInfoResponse playback } && playback.ErrorCode is null)
+            if (decision.Conversion is { } conversion && context.Result is ObjectResult { Value: PlaybackInfoResponse playback } && playback.ErrorCode is null)
             {
                 foreach (var source in playback.MediaSources.Where(source => !string.IsNullOrEmpty(source.TranscodingUrl)))
                 {
@@ -256,11 +260,11 @@ internal sealed class HdrPlaybackFilter(
                     if (selectedSource is not null)
                     {
                         source.Id = selectedSource;
-                        source.Name += " · " + HdrMediaSourceVariants.Label;
+                        source.Name += " · " + HdrMediaSourceVariants.Label(conversion.Profile);
                     }
                 }
 
-                sessions.Enable(HdrRequest.Session(context.HttpContext, playback.PlaySessionId));
+                sessions.Enable(HdrRequest.Session(context.HttpContext, playback.PlaySessionId), conversion);
             }
             else if (decision.Available && context.Result is ObjectResult { Value: PlaybackInfoResponse choices } && choices.ErrorCode is null)
             {
@@ -268,7 +272,7 @@ internal sealed class HdrPlaybackFilter(
             }
         }
         else if (context.Result is FileContentResult playlist && playlist.ContentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) &&
-                 sessions.Contains(HdrRequest.Session(context.HttpContext)))
+                 sessions.GetConversion(HdrRequest.Session(context.HttpContext)) is not null)
         {
             var content = Encoding.UTF8.GetString(playlist.FileContents);
             if (content.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal))
@@ -304,7 +308,7 @@ internal sealed class HdrPlaybackFilter(
         foreach (var source in mediaSources)
         {
             var facts = new HdrPlaybackContext(
-                Requested: false,
+                Requested: null,
                 SourceIsSdr: source.VideoStream?.VideoRange == VideoRange.SDR,
                 ClientSupportsHdr: clientSupportsHdr,
                 CanTranscode: canTranscode && source.SupportsTranscoding,

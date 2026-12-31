@@ -16,6 +16,7 @@ public sealed class HdrTranscodeManagerTests
 {
     [Theory, AutoMoqData]
     internal void Should_ExtendSelectedJobAndRetainNativeOwnership(
+        HdrConversion conversion,
         StreamState source,
         string output,
         string arguments,
@@ -31,8 +32,8 @@ public sealed class HdrTranscodeManagerTests
         var key = new HdrSessionKey(userId, source.Request.DeviceId, source.Request.PlaySessionId ?? "");
         var converted = arguments + "-converted";
         var expected = Task.FromResult<TranscodingJob>(null!);
-        sessions.Setup(store => store.Contains(key)).Returns(true);
-        transformer.Setup(adapter => adapter.Transform(arguments)).Returns(converted);
+        sessions.Setup(store => store.GetConversion(key)).Returns(conversion);
+        transformer.Setup(adapter => adapter.Transform(arguments, conversion)).Returns(converted);
         native.Setup(manager => manager.StartFfMpeg(source, output, converted, userId, source.TranscodingType, cancellation, null)).Returns(expected);
 
         // Act
@@ -58,7 +59,7 @@ public sealed class HdrTranscodeManagerTests
         // Arrange
         using var owned = cancellation;
         var key = new HdrSessionKey(userId, source.Request.DeviceId, source.Request.PlaySessionId ?? "");
-        sessions.Setup(store => store.Contains(key)).Returns(false);
+        sessions.Setup(store => store.GetConversion(key)).Returns((HdrConversion?)null);
         native.Setup(manager => manager.StartFfMpeg(source, output, arguments, userId, source.TranscodingType, cancellation, null))
             .Returns(Task.FromResult<TranscodingJob>(null!));
 
@@ -67,7 +68,7 @@ public sealed class HdrTranscodeManagerTests
 
         // Assert
         native.Verify(manager => manager.StartFfMpeg(source, output, arguments, userId, source.TranscodingType, cancellation, null), Times.Once);
-        transformer.Verify(adapter => adapter.Transform(It.IsAny<string>()), Times.Never);
+        transformer.Verify(adapter => adapter.Transform(It.IsAny<string>(), It.IsAny<HdrConversion>()), Times.Never);
     }
 
     [Theory, AutoMoqData]
