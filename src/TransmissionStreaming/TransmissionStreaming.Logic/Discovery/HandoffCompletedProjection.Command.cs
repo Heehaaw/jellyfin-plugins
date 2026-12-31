@@ -1,13 +1,11 @@
 namespace TransmissionStreaming.Logic.Discovery;
 
 using Core.Arr;
-using Core.Configuration;
 using Core.Projection;
 using Core.Streaming;
 using Imports;
 using Library;
 using Mediator;
-using Microsoft.Extensions.Options;
 
 /// <summary>Retires a completed proxy once the normal library can own playback and user history.</summary>
 public static class HandoffCompletedProjection
@@ -18,7 +16,6 @@ public static class HandoffCompletedProjection
     public sealed record Command(Projection Entry) : ICommand<bool>;
 
     internal sealed class Handler(
-        IOptionsMonitor<StreamingOptions> options,
         IMediator mediator,
         IStreamActivity activity,
         IProjectionLibrary library,
@@ -104,7 +101,7 @@ public static class HandoffCompletedProjection
             }
 
             var synopsis = string.IsNullOrWhiteSpace(nativeItem.Overview) ? projectedItem?.Overview : nativeItem.Overview;
-            var overview = overviews.Format(synopsis, options.CurrentValue.JellyfinPublicUrl);
+            var overview = overviews.RemoveActivity(synopsis);
             if (nativeItem.Overview == overview)
             {
                 return;

@@ -189,7 +189,7 @@ public sealed class HandoffCompletedProjectionTests
                 IsPlaying = false
             }
         );
-        overviews.Setup(value => value.Format(It.IsAny<string?>(), It.IsAny<string?>())).Returns(native.Overview);
+        overviews.Setup(value => value.RemoveActivity(It.IsAny<string?>())).Returns(native.Overview);
 
         var operations = new List<string>();
         var pending = "pending";
@@ -257,7 +257,7 @@ public sealed class HandoffCompletedProjectionTests
                 IsPlaying = false
             }
         );
-        overviews.Setup(value => value.Format(It.IsAny<string?>(), It.IsAny<string?>())).Returns(native.Overview);
+        overviews.Setup(value => value.RemoveActivity(It.IsAny<string?>())).Returns(native.Overview);
         files.Setup(value => value.RemoveFiles(source.Entry)).Throws<IOException>();
 
         // Act
@@ -336,7 +336,7 @@ public sealed class HandoffCompletedProjectionTests
                 IsPlaying = false
             }
         );
-        overviews.Setup(value => value.Format(It.IsAny<string?>(), It.IsAny<string?>())).Returns(native.Overview + " updated");
+        overviews.Setup(value => value.RemoveActivity(It.IsAny<string?>())).Returns(native.Overview + " updated");
         library.Setup(value => value.UpdateMetadataAsync(native.Id, native.Name, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback(() => activity.Setup(value => value.Count(source.Entry.Id)).Returns(1)).Returns(Task.CompletedTask);
 

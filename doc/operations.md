@@ -11,7 +11,7 @@ the projection before removing the duplicate database entry. It never deletes th
 After Sonarr or Radarr imports the file, discovery revalidates the exact imported file. Its folder must be part of a normal Jellyfin library. The plugin persists a pending handoff
 before asking Jellyfin to index the native file. It waits if that item is not yet available, an HTTP reader is active, or either item is playing. The existing stream remains usable.
 
-Once idle and indexed, the plugin merges every user's history into the native item, retains the description's activity link, and removes only its projected database entry and owned
+Once idle and indexed, the plugin merges every user's history into the native item, strips the plugin's activity link, and removes only its projected database entry and owned
 stream/metadata files. It then atomically retires active tracking and records completion. An interrupted operation retries from durable state. Imported media is retained throughout.
 
 The native item has its own Jellyfin ID and uses normal Jellyfin playback. It no longer needs the proxy or plugin. Old projection links and saved item bookmarks are not redirected.

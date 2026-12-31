@@ -216,6 +216,11 @@ internal sealed class IntegrationApplication(DownloadServices containers) : IAsy
 
     private sealed class NoopOverview : IProjectionOverview
     {
+        public string? RemoveActivity(string? overview)
+        {
+            return overview;
+        }
+
         public string? Format(string? overview, string? publicUrl)
         {
             return overview;

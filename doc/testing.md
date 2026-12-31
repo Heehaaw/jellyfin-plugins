@@ -111,7 +111,7 @@ do not need separate assertion-only tests. Integration and application tests est
 The repository installation flow promotes a development bundle to a tag-derived version without compiling it again, then checks Jellyfin's displayed version after restart and
 compares every installed DLL with the master bundle. The final ZIP and catalog checksum describe the repacked package.
 
-The playback flow verifies the description activity link while downloading, after import, and across restart, including duplicate-link prevention.
+The playback flow verifies the description activity link while downloading and its absence on the native item after handoff and restart.
 
 The cancellation application case also verifies that the actual Jellyfin item disappears, its old playback URL returns not found, and restart does not recreate it.
 

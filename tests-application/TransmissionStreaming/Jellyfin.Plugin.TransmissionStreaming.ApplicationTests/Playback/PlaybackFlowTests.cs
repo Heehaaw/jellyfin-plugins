@@ -143,7 +143,7 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
         var itemId = await sut.WaitForItemAsync(false);
         var bytes = await sut.Api.ReadVideoAsync(itemId, cancellationToken);
         var details = await sut.Api.RequestAsync($"/Users/{sut.Administrator}/Items/{itemId}");
-        var overview = JellyfinApi.Value<string>(details, "Overview");
+        var overview = JellyfinApi.Field(details, "Overview")?.GetValue<string>() ?? string.Empty;
         var status = await sut.Api.RequestAsync("/TransmissionStreaming/status");
         var entries = JellyfinApi.Field(status, "Entries")!.AsArray();
         var completed = JellyfinApi.Field(status, "Completed")!.AsArray();
@@ -192,9 +192,7 @@ public sealed class PlaybackFlowTests(JellyfinTestServer sut, ITestOutputHelper 
         restarted.ProjectedItemExists.Should().BeFalse();
         var completion = restarted.Completed.Should().ContainSingle().Subject;
         JsonNode.DeepEquals(completion, handoff.Completion).Should().BeTrue("completion history survives a disabled-plugin restart");
-        restarted.Overview.Should().Contain(activityAddress);
-        var linkOccurrences = restarted.Overview.Split("View download status", StringSplitOptions.None);
-        linkOccurrences.Should().HaveCount(2, "repeated polls and handoff must keep one activity link");
+        restarted.Overview.Should().NotContain(activityAddress).And.NotContain("View download status");
     }
 
     private void AssertGeneratedFilesRemoved(string streamPath)

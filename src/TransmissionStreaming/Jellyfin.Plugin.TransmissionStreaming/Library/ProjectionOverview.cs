@@ -19,7 +19,20 @@ internal sealed class ProjectionOverview : IProjectionOverview
             return overview;
         }
 
-        var description = overview ?? "";
+        var description = RemoveActivity(overview);
+        var address = new Uri(origin, "web/#/configurationpage?name=" + PluginConstants.SettingsPage);
+        return description + SectionStart + "<p><a href=\"" + WebUtility.HtmlEncode(address.AbsoluteUri)
+               + "\">View download status</a></p>" + SectionEnd;
+    }
+
+    public string? RemoveActivity(string? overview)
+    {
+        if (overview is null)
+        {
+            return null;
+        }
+
+        var description = overview;
         var start = description.IndexOf(SectionStart, StringComparison.Ordinal);
         if (start >= 0)
         {
@@ -31,8 +44,6 @@ internal sealed class ProjectionOverview : IProjectionOverview
             }
         }
 
-        var address = new Uri(origin, "web/#/configurationpage?name=" + PluginConstants.SettingsPage);
-        return description + SectionStart + "<p><a href=\"" + WebUtility.HtmlEncode(address.AbsoluteUri)
-               + "\">View download status</a></p>" + SectionEnd;
+        return description;
     }
 }

@@ -10,6 +10,22 @@ using Xunit;
 public sealed class ProjectionOverviewTests
 {
     [Theory, AutoMoqData]
+    internal void Should_RemoveOnlyTheOwnedSectionOnHandoff(string source, string annotation, ProjectionOverview sut)
+    {
+        // Arrange
+        var synopsis = source + " View download status";
+        var projected = sut.Format(synopsis, "https://jellyfin.invalid") + annotation;
+
+        // Act
+        var native = sut.RemoveActivity(projected);
+
+        // Assert
+        native.Should().Be(synopsis + annotation);
+        sut.RemoveActivity(native).Should().Be(native);
+        sut.RemoveActivity(null).Should().BeNull();
+    }
+
+    [Theory, AutoMoqData]
     internal void Should_AppendTheActivityLinkBelowTheSynopsis(string source, ProjectionOverview sut)
     {
         // Arrange
